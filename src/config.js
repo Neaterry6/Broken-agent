@@ -48,6 +48,14 @@ const config = {
         fallbackModel: process.env.AI_FALLBACK_MODEL || 'gpt',
         style: 'openai',
       },
+      nvidia: {
+        label: 'NVIDIA NIM (100+ models)',
+        baseUrl: (process.env.BROKEN_BASE_URL || 'https://broken-api-production-31d5.up.railway.app').replace(/\/$/, '') + '/v1',
+        apiKeys: [], // keyless — routed through the BROKEN nvidia proxy
+        model: process.env.NVIDIA_MODEL || 'nemotron-nano',
+        fallbackModel: process.env.NVIDIA_FALLBACK_MODEL || 'glm',
+        style: 'openai',
+      },
       agnes: {
         label: 'Agnes AI (default)',
         baseUrl: (process.env.AI_BASE_URL || 'https://apihub.agnes-ai.com/v1').replace(/\/$/, ''),
