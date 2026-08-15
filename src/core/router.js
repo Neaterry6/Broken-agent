@@ -56,43 +56,117 @@ async function cachedGroupMeta(sock, jid) {
   }
 }
 
-const HELP_TEXT = `*🤖 Your agent, no prefix needed*
+const HELP_TEXT = `╭──────〔 GENERAL COMMANDS 〕──────╮
+│ ✦ help - this menu
+│ ✦ ping
+│ ✦ play <song> - send audio
+│ ✦ lyrics <title> - get song lyrics
+│ ✦ weather <city>
+│ ✦ translate
+│ ✦ calc <expression>
+│ ✦ uptime / botinfo / contact
+╰────────────────────────────╯
 
-Just talk normally:
-• "what's my balance" / "claim my daily" / "let me work" — economy
-• "kick @user" / "promote @user" / "mute this group" / "lock/unlock this group" — moderation (admins only)
-• "tag everyone: ..." — visibly mentions everyone; "hidetag: ..." — pings everyone without listing mentions (admins only)
-• "group info" — name, description, member/admin count, owner, invite link
-• "turn on antilink" / "turn on antilink and kick on link" / "antidelete" / "antibadword" / "antiflood" / "enable welcome messages" — group settings (admins only)
-• "ban the word xyz" — manage the banned-word list (admins only)
-• "accept all pending requests" / "reject all pending requests" — group join requests (admins only)
-• "remind me in 20 minutes to check the oven" — persistent reminders
-• "save a note: ..." / "show my notes" / "delete note ..." — personal scratchpad
-• "make a poll: favorite food? pizza, sushi, tacos" — real WhatsApp polls
-• "translate 'hello' to French" — quick translation
-• "trivia" / "scramble" / "guess a number" / "riddle" — play in-group games (win coins)
-• "blackjack 100" / "coin flip" — bet your coins, casino-style
-• "game leaderboard" — see the top game winners
-• "dice" / "flip" / "rps rock" / "joke" / "quote" / "8ball <q>" / "dare" / "truth" — quick fun
-• "calc 12*(4+3)" / "time" / "convert 5 km to miles" / "uptime" / "botinfo" / "contact" — utilities
-Owner/admin: "block <jid>" · "broadcast <msg>" · "leave" · "join <link>" · "restart" · "shutdown" · "mode private|public" · "curfew 23:00-06:00" · "my-gc"
-Group admin: "ban <@>" · "unban" · "warn <@>" · "warnings" · "resetwarn" · "seal"/"unseal" · "anoint"/"disgrace" · "mass <msg>" · "shield" · "dossier" · "remember x = reply" · "forget x"
-• "brb, studying" — sets you AFK; anyone who tags/replies to you gets an auto-note; clears when you post again
-• send me a photo (with or without a caption) and I'll look at it and describe/answer about it — vision
-• "generate an image of..." — get an AI image, right in the chat
-• "make a video of..." — get a short AI video (can take a minute or two)
-• "build me a website for a coffee shop" — get a ready-to-use site.zip, neatly organized into folders
-• "build me a CLI tool that..." — get a full multi-file project.zip
-• "push that to github, repo <url>, token <token>" — publishes your last build as one commit
-• "what's the weather in Lagos" / "12*(4+3)" / "search for ..." — general help
-• send me a sticker and I'll save it — I'll sticker back, and drop one in randomly sometimes 🎲
-• send/reply to a photo and say "make this a sticker" — I'll convert and send it
-• "help" — this menu
+╭──────〔 AI & MEDIA 〕──────╮
+│ ✦ generate image of...
+│ ✦ make a video of...
+│ ✦ build me a website for...
+│ ✦ push to github
+│ ✦ send me a photo (vision)
+╰────────────────────────────╯
 
-Owner: "broadcast <msg>" sends to every known chat. "leave this group" makes me leave.`;
+╭──────〔 GROUP COMMANDS 〕──────╮
+│ ✦ /tagall
+│ ✦ /kick
+│ ✦ /promote
+│ ✦ /demote
+│ ✦ /gclock
+│ ✦ /gcunlock
+│ ✦ /antilink
+│ ✦ /antigroupmention
+╰────────────────────────────╯
+
+Use /help to return to the main menu.`;
 
 function makeRouter({ sock, aiClient, senderName }) {
   const { sendText, sendFile, sendSticker, sendImage, sendVideo, typing, deleteMessage } = require('../whatsapp/sender').makeSender(sock);
+
+  // Help menu: send a banner image first, then the box-formatted help text.
+  const HELP_BANNER = 'https://broken-api-production-31d5.up.railway.app/api/ai/image?prompt=' + encodeURIComponent('sleek neon cyan-pink tech banner, the word BROKEN in bold futuristic font, dark grid background, glowing particles, digital agent vibe') + '&width=1024&height=512&provider=flux';
+  async function sendHelpWithBanner(jid) {
+    try { await sendImage(jid, HELP_BANNER, ''); } catch (e) { /* banner is optional */ }
+    return sendText(jid, HELP_TEXT);
+  }
+
+  const BROKEN = 'https://broken-api-production-31d5.up.railway.app';
+
+  // play <song> — search YouTube, fetch a real audio stream via BROKEN API, send the mp3.
+  async function handlePlay(jid, query, msg) {
+    const axios = require('axios');
+    const q = String(query || '').trim();
+    if (!q) return sendText(jid, '🎵 *Usage:* `play <song name>`');
+    try {
+      await sendText(jid, `🔍 Searching *${q}*...`);
+      const search = await axios.get(`${BROKEN}/api/yt/search`, { params: { q }, timeout: 30000 });
+      const results = search.data && search.data.results;
+      if (!results || !results.length) return sendText(jid, `❌ Couldn't find *${q}*.`);
+      const hit = results[0];
+      const title = hit.title || q;
+      const videoUrl = hit.url || hit.shortUrl || (hit.id ? `https://www.youtube.com/watch?v=${hit.id}` : null);
+      const thumb = hit.thumbnail || '';
+      if (!videoUrl) return sendText(jid, `❌ Couldn't resolve *${title}*.`);
+      const dl = await axios.get(`${BROKEN}/api/downloader/all`, { params: { url: videoUrl }, timeout: 60000 });
+      const d = dl.data;
+      if (!d || !d.streamUrl) return sendText(jid, `❌ Couldn't grab the audio for *${title}*.`);
+      return sendStream(jid, d.streamUrl, title || d.title, thumb || d.thumbnail, d.duration);
+    } catch (e) {
+      return sendText(jid, `❌ Play failed: ${(e.response && e.response.data && e.response.data.error) || e.message}`);
+    }
+  }
+
+  async function sendStream(jid, url, title, thumb, duration) {
+    const axios = require('axios');
+    try {
+      await sendText(jid, `⬇️ Downloading *${title}*${duration ? ' (' + duration + ')' : ''}...`);
+      const buf = await axios.get(url, { responseType: 'arraybuffer', timeout: 120000 });
+      const media = Buffer.from(buf.data);
+      await sock.sendMessage(jid, {
+        audio: media,
+        mimetype: 'audio/mpeg',
+        fileName: `${(title || 'audio').replace(/[\\/:*?"<>|]/g, '').slice(0, 60)}.mp3`,
+      });
+      await sendText(jid, `🎧 *${title}*`);
+      return true;
+    } catch (e) {
+      return sendText(jid, `❌ Audio download failed: ${e.message}`);
+    }
+  }
+
+  // lyrics <title> [artist] — fetch lyrics via BROKEN API and send them.
+  async function handleLyrics(jid, query, msg) {
+    const axios = require('axios');
+    const q = String(query || '').trim();
+    if (!q) return sendText(jid, '🎤 *Usage:* `lyrics <song title> [artist]`');
+    try {
+      const parts = q.split(/[-,]| by /i).map((s) => s.trim()).filter(Boolean);
+      const title = parts[0] || q;
+      const artist = parts[1] || '';
+      const search = await axios.get(`${BROKEN}/api/lyrics/search`, { params: { q: title }, timeout: 30000 });
+      const results = search.data && search.data.results;
+      if (!results || !results.length) return sendText(jid, `❌ No results for *${title}*.`);
+      const hit = results[0];
+      const lyric = await axios.get(`${BROKEN}/api/lyrics`, {
+        params: { artist: hit.artist || artist, title: hit.title || title },
+        timeout: 30000,
+      });
+      const text = lyric.data && (lyric.data.lyrics || lyric.data.text || lyric.data.result);
+      const artistName = hit.artist || artist;
+      if (!text) return sendText(jid, `🎤 *${hit.title}*${artistName ? ' — ' + artistName : ''}\n\n(Lyrics not available.)`);
+      return sendText(jid, `🎤 *${hit.title}*${artistName ? ' — ' + artistName : ''}\n\n${String(text).slice(0, 3500)}`);
+    } catch (e) {
+      return sendText(jid, `❌ Lyrics failed: ${(e.response && e.response.data && e.response.data.error) || e.message}`);
+    }
+  }
 
   async function handleIncoming(msg) {
     const jid = msg.key.remoteJid;
@@ -444,8 +518,10 @@ function makeRouter({ sock, aiClient, senderName }) {
         config.behavior.botNames.some((n) => new RegExp(`(^|[\\s,.:!?])${n}([\\s,.:!?]|$)`).test(t.toLowerCase()));
       if (addressedNow) {
       const fastHandled = await (async () => {
-        if (/^(help|menu|commands)$/i.test(t)) return sendText(jid, HELP_TEXT);
+        if (/^(help|menu|commands)$/i.test(t)) return sendHelpWithBanner(jid);
         if (/^(\/|!)?ping$/i.test(t)) return sendText(jid, '🏓 pong — I\'m alive.');
+        if (/^(\/|!)?play\s+/i.test(t)) return handlePlay(jid, t.replace(/^(\/|!)?play\s+/i, ''), msg);
+        if (/^(\/|!)?lyrics\s+/i.test(t)) return handleLyrics(jid, t.replace(/^(\/|!)?lyrics\s+/i, ''), msg);
         if (perms.isOwner(senderJid) && /^broadcast\s+/i.test(t)) {
           const text = t.replace(/^broadcast\s+/i, '');
           return sendText(jid, `📣 Broadcast queued: "${text}" (hook this up to your known-chats list in index.js).`);
@@ -537,7 +613,13 @@ function makeRouter({ sock, aiClient, senderName }) {
     try {
       // --- 3. tiny built-ins that don't need the model ---
       if (/^(help|menu|commands)$/i.test(cleanText.trim())) {
-        return sendText(jid, HELP_TEXT);
+        return sendHelpWithBanner(jid);
+      }
+      if (/^(\/|!)?play\s+/i.test(cleanText.trim())) {
+        return handlePlay(jid, cleanText.trim().replace(/^(\/|!)?play\s+/i, ''), msg);
+      }
+      if (/^(\/|!)?lyrics\s+/i.test(cleanText.trim())) {
+        return handleLyrics(jid, cleanText.trim().replace(/^(\/|!)?lyrics\s+/i, ''), msg);
       }
       if (/^ping$/i.test(cleanText.trim())) {
         return sendText(jid, '🏓 pong — I\'m alive.');
