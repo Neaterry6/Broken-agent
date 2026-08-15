@@ -21,6 +21,7 @@ const obsidian = require('../features/obsidian');
 const names = require('../features/names');
 const fixer = require('../features/fixer');
 const tts = require('../features/tts');
+const omegatech = require('../features/omegatech');
 const { Collection } = require('../db');
 const { numFromJid, isGroupJid, fmtCurrency, isGroupStatusMentionMessage, timeAgo } = require('../utils/helpers');
 const memory = require('./memory');
@@ -61,6 +62,10 @@ const HELP_TEXT = `╭──────〔 GENERAL COMMANDS 〕─────�
 │ ✦ ping
 │ ✦ play <song> - send audio
 │ ✦ lyrics <title> - get song lyrics
+│ ✦ .nano <prompt> - AI image
+│ ✦ .nanopro - blend images
+│ ✦ .blackbox <ask> - AI agent
+│ ✦ .rch <link> <emoji> - react channel
 │ ✦ weather <city>
 │ ✦ translate
 │ ✦ calc <expression>
@@ -522,6 +527,15 @@ function makeRouter({ sock, aiClient, senderName }) {
         if (/^(\/|!)?ping$/i.test(t)) return sendText(jid, '🏓 pong — I\'m alive.');
         if (/^(\/|!)?play\s+/i.test(t)) return handlePlay(jid, t.replace(/^(\/|!)?play\s+/i, ''), msg);
         if (/^(\/|!)?lyrics\s+/i.test(t)) return handleLyrics(jid, t.replace(/^(\/|!)?lyrics\s+/i, ''), msg);
+        if (/^(\/|!)?(nano|nanopro|blackbox|rch|reactch)\b/i.test(t)) {
+          const args = t.replace(/^(\/|!)?/, '').trim();
+          const cmd = args.split(/\s+/)[0].toLowerCase();
+          const rest = args.replace(/^\S+\s*/, '');
+          if (cmd === 'nano') return omegatech.nano(sock, { jid, text: rest, msg, senderJid, sendText, sendImage });
+          if (cmd === 'nanopro') return omegatech.nanopro(sock, { jid, text: rest, msg, sender: senderJid, sendText, sendImage });
+          if (cmd === 'blackbox') return omegatech.blackbox(sock, { jid, text: rest, msg, sendText });
+          if (cmd === 'rch' || cmd === 'reactch') return omegatech.reactChannel(sock, { jid, text: rest, msg, sendText });
+        }
         if (perms.isOwner(senderJid) && /^broadcast\s+/i.test(t)) {
           const text = t.replace(/^broadcast\s+/i, '');
           return sendText(jid, `📣 Broadcast queued: "${text}" (hook this up to your known-chats list in index.js).`);
@@ -620,6 +634,15 @@ function makeRouter({ sock, aiClient, senderName }) {
       }
       if (/^(\/|!)?lyrics\s+/i.test(cleanText.trim())) {
         return handleLyrics(jid, cleanText.trim().replace(/^(\/|!)?lyrics\s+/i, ''), msg);
+      }
+      if (/^(\/|!)?(nano|nanopro|blackbox|rch|reactch)\b/i.test(cleanText.trim())) {
+        const a = cleanText.trim().replace(/^(\/|!)?/, '');
+        const cmd = a.split(/\s+/)[0].toLowerCase();
+        const rest = a.replace(/^\S+\s*/, '');
+        if (cmd === 'nano') return omegatech.nano(sock, { jid, text: rest, msg, senderJid, sendText, sendImage });
+        if (cmd === 'nanopro') return omegatech.nanopro(sock, { jid, text: rest, msg, sender: senderJid, sendText, sendImage });
+        if (cmd === 'blackbox') return omegatech.blackbox(sock, { jid, text: rest, msg, sendText });
+        if (cmd === 'rch' || cmd === 'reactch') return omegatech.reactChannel(sock, { jid, text: rest, msg, sendText });
       }
       if (/^ping$/i.test(cleanText.trim())) {
         return sendText(jid, '🏓 pong — I\'m alive.');
