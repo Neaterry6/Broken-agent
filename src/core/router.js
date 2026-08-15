@@ -92,7 +92,7 @@ function makeRouter({ sock, aiClient, senderName }) {
   const { sendText, sendFile, sendSticker, sendImage, sendVideo, typing, deleteMessage } = require('../whatsapp/sender').makeSender(sock);
 
   // Help menu: send a banner image first, then the box-formatted help text.
-  const HELP_BANNER = 'https://broken-api-production-31d5.up.railway.app/api/ai/image?prompt=' + encodeURIComponent('sleek neon cyan-pink tech banner, the word BROKEN in bold futuristic font, dark grid background, glowing particles, digital agent vibe') + '&width=1024&height=512&provider=flux';
+  const HELP_BANNER = 'https://broken-api-production-31d5.up.railway.app/help-banner.jpg';
   async function sendHelpWithBanner(jid) {
     try { await sendImage(jid, HELP_BANNER, ''); } catch (e) { /* banner is optional */ }
     return sendText(jid, HELP_TEXT);
