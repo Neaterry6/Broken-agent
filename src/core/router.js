@@ -120,7 +120,7 @@ function makeRouter({ sock, aiClient, senderName }) {
       const videoUrl = hit.url || hit.shortUrl || (hit.id ? `https://www.youtube.com/watch?v=${hit.id}` : null);
       const thumb = hit.thumbnail || '';
       if (!videoUrl) return sendText(jid, `❌ Couldn't resolve *${title}*.`);
-      const dl = await axios.get(`${BROKEN}/api/downloader/all`, { params: { url: videoUrl }, timeout: 60000 });
+      const dl = await axios.get(`${BROKEN}/api/yt/download`, { params: { url: videoUrl }, timeout: 60000 });
       const d = dl.data;
       if (!d || !d.streamUrl) return sendText(jid, `❌ Couldn't grab the audio for *${title}*.`);
       return sendStream(jid, d.streamUrl, title || d.title, thumb || d.thumbnail, d.duration);

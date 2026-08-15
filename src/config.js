@@ -38,7 +38,7 @@ const config = {
     // Only official, direct vendor endpoints — no third-party proxies impersonating a
     // vendor's own client to dodge a WAF. Anthropic/OpenAI use standard, undisguised
     // SDK-style requests with the user's own key.
-    defaultProvider: process.env.AI_DEFAULT_PROVIDER || 'broken',
+    defaultProvider: process.env.AI_DEFAULT_PROVIDER || 'nvidia',
     providers: {
       broken: {
         label: 'BROKEN AI (keyless router)',
