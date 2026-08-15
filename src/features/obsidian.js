@@ -1191,6 +1191,21 @@ const COMMANDS = [
     },
   },
   {
+    re: /^leaderboard\s+schedule\s+(daily|weekly|off)(?:\s+(level|economy|cards))?$/i, admin: true,
+    fn: async (a, ctx) => {
+      if (!isGroupJid(ctx.chatId)) return 'Only works in a group.';
+      const scheduledLeaderboard = require('../features/scheduledLeaderboard');
+      const freq = a[1].toLowerCase();
+      if (freq === 'off') {
+        scheduledLeaderboard.updateSettings(ctx.chatId, { enabled: false });
+        return '📅 Scheduled leaderboard posts turned off for this group.';
+      }
+      const kind = (a[2] || 'level').toLowerCase();
+      scheduledLeaderboard.updateSettings(ctx.chatId, { enabled: true, frequency: freq, kind });
+      return `📅 Will post the ${kind} leaderboard ${freq} in this group.`;
+    },
+  },
+  {
     re: /^maintenance\s*(on|off)?(?:\s+(.+))?$/i, owner: true,
     fn: async (a, ctx) => {
       const next = (a[1] || 'on').toLowerCase() === 'on';

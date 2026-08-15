@@ -2,8 +2,10 @@
 const { Collection } = require('../db');
 const config = require('../config');
 const { fmtCurrency, timeAgo } = require('../utils/helpers');
+const achievements = require('./achievements');
 
 const wallets = new Collection('economy_wallets', {});
+const bank = new Collection('economy_bank', {});
 const cooldowns = new Collection('economy_cooldowns', {});
 
 const CUR = config.economy.currencyName;
@@ -13,7 +15,9 @@ function getBalance(userId) {
 }
 
 function addBalance(userId, amount) {
-  return wallets.update(userId, (bal) => (bal || 0) + amount, 0);
+  const bal = wallets.update(userId, (b) => (b || 0) + amount, 0);
+  if (bal >= 5000) achievements.unlock(userId, 'rich_5000');
+  return bal;
 }
 
 function setBalance(userId, amount) {
@@ -70,10 +74,38 @@ function leaderboard(limit = 10) {
     .map(([userId, balance]) => ({ userId, balance }));
 }
 
+function getBankBalance(userId) {
+  return bank.get(userId, 0);
+}
+
+/** Move money wallet -> bank. Banked money is untouchable by economy_rob. */
+function deposit(userId, amount) {
+  amount = Math.floor(amount);
+  if (amount <= 0) return { ok: false, error: 'Amount must be positive.' };
+  const walletBal = getBalance(userId);
+  if (walletBal < amount) return { ok: false, error: `Not enough in your wallet. You have ${fmtCurrency(walletBal, CUR)}.` };
+  addBalance(userId, -amount);
+  const newBank = bank.update(userId, (b) => (b || 0) + amount, 0);
+  const unlocked = achievements.unlock(userId, 'banker');
+  return { ok: true, deposited: amount, wallet: getBalance(userId), bank: newBank, achievement: unlocked };
+}
+
+/** Move money bank -> wallet (makes it robbable again, same trade-off as a real bank run). */
+function withdraw(userId, amount) {
+  amount = Math.floor(amount);
+  if (amount <= 0) return { ok: false, error: 'Amount must be positive.' };
+  const bankBal = getBankBalance(userId);
+  if (bankBal < amount) return { ok: false, error: `Not enough in your bank. You have ${fmtCurrency(bankBal, CUR)}.` };
+  bank.update(userId, (b) => (b || 0) - amount, 0);
+  const newWallet = addBalance(userId, amount);
+  return { ok: true, withdrawn: amount, wallet: newWallet, bank: getBankBalance(userId) };
+}
+
 /**
- * Rob another user's virtual balance. Success chance + a minimum victim balance so it can't
- * be used to grief someone sitting at 0, a shared cooldown so it can't be spammed, and a
- * penalty on failure so it's a real risk/reward mechanic rather than free money.
+ * Rob another user's WALLET balance only — banked money (see deposit/withdraw) is always
+ * safe. Success chance + a minimum victim balance so it can't be used to grief someone
+ * sitting at 0, a shared cooldown so it can't be spammed, and a penalty on failure so it's
+ * a real risk/reward mechanic rather than free money.
  */
 function rob(fromId, toId) {
   if (fromId === toId) return { ok: false, message: "You can't rob yourself." };
@@ -107,4 +139,4 @@ function rob(fromId, toId) {
   }
 }
 
-module.exports = { getBalance, addBalance, setBalance, transfer, claimDaily, work, rob, leaderboard, CUR };
+module.exports = { getBalance, addBalance, setBalance, transfer, claimDaily, work, rob, leaderboard, getBankBalance, deposit, withdraw, CUR };

@@ -14,6 +14,7 @@
 const { Collection } = require('../db');
 const economy = require('./economy');
 const { numFromJid } = require('../utils/helpers');
+const achievements = require('./achievements');
 
 const store = new Collection('games', {}); // chatId -> { type, state, ... }
 const LEADER = new Collection('game_scores', {}); // num -> wins
@@ -451,6 +452,68 @@ const WORDGRID_WORDS = [
   'tiger', 'eagle', 'whale', 'zebra', 'horse', 'sheep', 'mouse', 'snake',
 ].filter((w) => w.length === 5);
 
+// ---------- rock-paper-scissors duel (two real users, optional wager, hidden moves) ----------
+const RPS_BEATS = { rock: 'scissors', paper: 'rock', scissors: 'paper' };
+
+function startRpsDuel(chatId, challengerJid, opponentJid, wager = 0) {
+  const challengerNum = numFromJid(challengerJid);
+  const opponentNum = numFromJid(opponentJid);
+  if (challengerNum === opponentNum) return { ok: false, error: "Can't duel yourself." };
+  if (wager > 0) {
+    const bal = economy.getBalance(challengerNum);
+    if (bal < wager) return { ok: false, error: `Not enough to wager ${wager} — you have ${bal}.` };
+  }
+  setGame(chatId, { type: 'rps', challenger: challengerJid, opponent: opponentJid, wager, choices: {} });
+  return {
+    ok: true,
+    text: `🪨📄✂️ *RPS duel!* ${wager > 0 ? `Wager: ${wager}. ` : ''}Both players reply with rock, paper, or scissors (kept hidden until both are in).`,
+  };
+}
+
+/** Returns { invalid: true } for a non-participant/bad move, { waiting: true } if only one
+ *  side has moved so far, or the final result once both sides are in. */
+function resolveRpsDuel(chatId, senderJid, text) {
+  const game = current(chatId);
+  if (!game || game.type !== 'rps') return null;
+  const move = text.toLowerCase().trim();
+  if (!['rock', 'paper', 'scissors'].includes(move)) return { invalid: true };
+
+  const senderNum = numFromJid(senderJid);
+  const isChallenger = senderNum === numFromJid(game.challenger);
+  const isOpponent = senderNum === numFromJid(game.opponent);
+  if (!isChallenger && !isOpponent) return { invalid: true, notParticipant: true };
+
+  const role = isChallenger ? 'challenger' : 'opponent';
+  if (game.choices[role]) return { invalid: true, alreadyMoved: true };
+  game.choices[role] = move;
+
+  if (!game.choices.challenger || !game.choices.opponent) {
+    setGame(chatId, game);
+    return { waiting: true };
+  }
+
+  // both in — resolve
+  end(chatId);
+  const c = game.choices.challenger, o = game.choices.opponent;
+  let winner = null; // 'challenger' | 'opponent' | null (tie)
+  if (c !== o) winner = RPS_BEATS[c] === o ? 'challenger' : 'opponent';
+
+  if (game.wager > 0 && winner) {
+    const winnerId = winner === 'challenger' ? numFromJid(game.challenger) : numFromJid(game.opponent);
+    const loserId = winner === 'challenger' ? numFromJid(game.opponent) : numFromJid(game.challenger);
+    economy.addBalance(winnerId, game.wager);
+    economy.addBalance(loserId, -game.wager);
+  }
+  if (winner) addWin(winner === 'challenger' ? game.challenger : game.opponent);
+
+  return {
+    over: true,
+    challenger: game.challenger, opponent: game.opponent,
+    challengerMove: c, opponentMove: o,
+    winner, wager: game.wager,
+  };
+}
+
 function startWordgrid(chatId, senderJid) {
   const word = WORDGRID_WORDS[Math.floor(Math.random() * WORDGRID_WORDS.length)];
   setGame(chatId, { type: 'wordgrid', word, guesses: [], host: numFromJid(senderJid), started: Date.now() });
@@ -492,8 +555,9 @@ function resolveWordgrid(chatId, userJid, text) {
   if (won || game.guesses.length >= 6) {
     end(chatId);
     if (won) addWin(userJid);
+    const achievement = won ? achievements.unlock(numFromJid(userJid), 'wordgrid_win') : null;
     const grid = game.guesses.map((g) => `${g.row}  ${g.guess.toUpperCase()}`).join('\n');
-    return { over: true, won, word: game.word, grid, tries: game.guesses.length };
+    return { over: true, won, word: game.word, grid, tries: game.guesses.length, achievement };
   }
 
   setGame(chatId, game);
@@ -509,4 +573,5 @@ module.exports = {
   startSlot, resolveSlot, startQuiz, resolveQuiz,
   startChain, resolveChain, startEmojiGame, resolveEmojiGame, startWyr, resolveWyr,
   startWordgrid, resolveWordgrid,
+  startRpsDuel, resolveRpsDuel,
 };

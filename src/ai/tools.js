@@ -14,6 +14,7 @@ const leveling = require('../features/leveling');
 const canvasFeature = require('../features/canvas');
 const shop = require('../features/shop');
 const marriage = require('../features/marriage');
+const achievements = require('../features/achievements');
 const birthdays = require('../features/birthdays');
 const moderation = require('../features/moderation');
 const groupAdmin = require('../features/groupAdmin');
@@ -285,6 +286,60 @@ const GENERAL_TOOLS = [
     function: {
       name: 'economy_leaderboard',
       description: 'Show the top virtual-currency balances.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'bank_balance',
+      description: "Show the message sender's (or a mentioned user's) wallet AND bank balances. Banked money can't be robbed.",
+      parameters: {
+        type: 'object',
+        properties: { userJid: { type: 'string', description: 'Optional. Defaults to the message sender.' } },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'bank_deposit',
+      description: 'Move money from the message sender\'s wallet into their bank (safe from economy_rob).',
+      parameters: {
+        type: 'object',
+        properties: { amount: { type: 'number' } },
+        required: ['amount'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'bank_withdraw',
+      description: "Move money from the message sender's bank back into their wallet (makes it spendable but robbable again).",
+      parameters: {
+        type: 'object',
+        properties: { amount: { type: 'number' } },
+        required: ['amount'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'achievements_list',
+      description: "Show the message sender's (or a mentioned user's) unlocked achievement badges.",
+      parameters: {
+        type: 'object',
+        properties: { userJid: { type: 'string', description: 'Optional. Defaults to the message sender.' } },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'achievements_catalog',
+      description: 'List every achievement that exists and how to unlock it.',
       parameters: { type: 'object', properties: {} },
     },
   },
@@ -838,6 +893,21 @@ const GROUP_TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'send_dm',
+      description: "Send a direct message, on the bot owner's behalf, to another WhatsApp user. Owner only. This actually sends a real message from the bot's number to that person. The recipient is resolved automatically from who the user tagged or replied to — you don't need to (and can't) supply their jid yourself. Only pass phoneNumber if the user gave a plain number instead of tagging/replying.",
+      parameters: {
+        type: 'object',
+        properties: {
+          phoneNumber: { type: 'string', description: 'A plain phone number with country code, digits only, e.g. 15551234567 — only needed if the user gave a number instead of tagging/replying to someone.' },
+          message: { type: 'string', description: 'The message text to send.' },
+        },
+        required: ['message'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'group_kick',
       description: "Remove a member from the group. Requires the sender to be a group admin or the bot owner — permission is checked server-side regardless of what you decide.",
       parameters: {
@@ -1310,6 +1380,32 @@ async function toolEconomyLeaderboard() {
   return { ok: true, leaderboard: economy.leaderboard(10) };
 }
 
+async function toolBankBalance(args, ctx) {
+  const user = targetUser(args, ctx);
+  const numKey = numFromJid(user);
+  return { ok: true, userJid: user, wallet: economy.getBalance(numKey), bank: economy.getBankBalance(numKey) };
+}
+
+async function toolBankDeposit(args, ctx) {
+  if (!args.amount) return { ok: false, error: 'How much?' };
+  return economy.deposit(numFromJid(ctx.senderJid), args.amount);
+}
+
+async function toolBankWithdraw(args, ctx) {
+  if (!args.amount) return { ok: false, error: 'How much?' };
+  return economy.withdraw(numFromJid(ctx.senderJid), args.amount);
+}
+
+async function toolAchievementsList(args, ctx) {
+  const user = targetUser(args, ctx);
+  const unlocked = achievements.list(numFromJid(user));
+  return { ok: true, userJid: user, unlocked: unlocked.map((a) => `${a.emoji} ${a.name} — ${a.desc}`) };
+}
+
+async function toolAchievementsCatalog() {
+  return { ok: true, catalog: achievements.allDefinitions().map((a) => `${a.emoji} ${a.name} — ${a.desc}`) };
+}
+
 async function toolCardOpenPack(args, ctx) {
   const res = cardGame.openPack(numFromJid(ctx.senderJid));
   if (!res.ok) return res;
@@ -1318,6 +1414,7 @@ async function toolCardOpenPack(args, ctx) {
     drawn: res.drawn.map((c) => `${c.emoji} ${c.name} (${c.rarity}, ${c.type})`),
     cost: res.cost,
     balance: res.balance,
+    achievementsUnlocked: res.achievements.map((a) => `${a.emoji} ${a.name}`),
   };
 }
 
@@ -1578,6 +1675,35 @@ async function toolGroupAdd(args, ctx) {
     return { ok: false, error: `Could not add directly (status ${res.status}) — their privacy settings likely require an invite link instead. Use group_info to get the invite link to send them.` };
   }
   return { ok: true, added: num };
+}
+
+async function toolSendDm(args, ctx) {
+  if (!perms.isOwner(ctx.senderJid)) return { ok: false, error: "Only the bot owner can have me DM someone else." };
+  const text = (args.message || '').trim();
+  if (!text) return { ok: false, error: 'What should I say?' };
+
+  // The model can't know a real jid it wasn't shown as text — so when the user tagged or
+  // replied to someone, resolve the recipient from the actual parsed message data (ctx),
+  // not from whatever the model tried to pass. Only fall back to the model's argument for
+  // a plain phone number the user typed out themselves.
+  let targetJid = null;
+  if (ctx.mentionedJids && ctx.mentionedJids.length) {
+    targetJid = ctx.mentionedJids[0];
+  } else if (ctx.repliedToJid) {
+    targetJid = ctx.repliedToJid;
+  } else if (args.phoneNumber) {
+    const num = String(args.phoneNumber).replace(/[^\d]/g, '');
+    if (!num) return { ok: false, error: 'Invalid phone number.' };
+    targetJid = `${num}@s.whatsapp.net`;
+  }
+  if (!targetJid) return { ok: false, error: 'No recipient — tag them, reply to their message, or give a phone number.' };
+
+  try {
+    await ctx.sock.sendMessage(targetJid, { text });
+    return { ok: true, sentTo: numFromJid(targetJid) };
+  } catch (e) {
+    return { ok: false, error: `Failed to send: ${e.message}` };
+  }
 }
 
 async function toolGroupKick(args, ctx) {
@@ -1998,6 +2124,11 @@ const IMPL = {
   economy_transfer: toolEconomyTransfer,
   economy_rob: toolEconomyRob,
   economy_leaderboard: toolEconomyLeaderboard,
+  bank_balance: toolBankBalance,
+  bank_deposit: toolBankDeposit,
+  bank_withdraw: toolBankWithdraw,
+  achievements_list: toolAchievementsList,
+  achievements_catalog: toolAchievementsCatalog,
   card_open_pack: toolCardOpenPack,
   card_collection: toolCardCollection,
   card_battle: toolCardBattle,
@@ -2027,6 +2158,7 @@ const IMPL = {
   group_warnings: toolGroupWarnings,
   group_clear_warnings: toolGroupClearWarnings,
   group_add: toolGroupAdd,
+  send_dm: toolSendDm,
   group_promote: toolGroupPromote,
   group_demote: toolGroupDemote,
   group_mute: toolGroupMute,

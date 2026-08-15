@@ -132,7 +132,8 @@ function makeRouter({ sock, aiClient, senderName }) {
     const levelResult = leveling.onMessage(numFromJid(senderJid));
     if (levelResult.leveledUp) {
       const label = names.displayLabel(senderJid, isGroup ? jid : null);
-      sendText(jid, `🎉 @${label} leveled up to *Level ${levelResult.newLevel}*!`, isGroup ? { mentions: [senderJid] } : {}).catch(() => {});
+      const achLine = levelResult.achievement ? `\n🏆 Achievement unlocked: ${levelResult.achievement.emoji} *${levelResult.achievement.name}*` : '';
+      sendText(jid, `🎉 @${label} leveled up to *Level ${levelResult.newLevel}*!${achLine}`, isGroup ? { mentions: [senderJid] } : {}).catch(() => {});
     }
 
     // Track bot's sent messages for auto-reply
@@ -581,6 +582,11 @@ function makeRouter({ sock, aiClient, senderName }) {
         senderJid,
         isGroup,
         groupMeta,
+        // Reliable structured info about who's being referred to — the AI should use these
+        // instead of trying to parse a phone number out of rendered "@..." text, since that
+        // text isn't always the literal number depending on the sender's WhatsApp client.
+        mentionedJids: mentions || [],
+        repliedToJid: mt.extendedTextMessage?.contextInfo?.participant || null,
         quotedZipBuffer: quotedDoc && /\.zip$/i.test(quotedDoc.fileName || '') ? await (async () => {
           try {
             const q = { key: { remoteJid: jid, id: ctxInfoDoc.stanzaId, participant: ctxInfoDoc.participant, fromMe: false }, message: ctxInfoDoc.quotedMessage };

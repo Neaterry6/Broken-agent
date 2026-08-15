@@ -3,6 +3,7 @@
 // spamming doesn't inflate levels, and a simple increasing curve for how much each level costs.
 const { Collection } = require('../db');
 const config = require('../config');
+const achievements = require('./achievements');
 
 const xpStore = new Collection('leveling_xp', {}); // userId -> { xp, level, lastGainAt }
 const XP_PER_MESSAGE = config.leveling?.xpPerMessage ?? 15;
@@ -38,7 +39,14 @@ function onMessage(userId) {
   rec.level = levelForXp(rec.xp);
   rec.lastGainAt = now;
   xpStore.set(userId, rec);
-  return { gained: XP_PER_MESSAGE, leveledUp: rec.level > prevLevel, newLevel: rec.level };
+  const leveledUp = rec.level > prevLevel;
+  let achievement = null;
+  if (leveledUp && rec.level >= 25) {
+    achievement = achievements.unlock(userId, 'level_25');
+  } else if (leveledUp && rec.level >= 10) {
+    achievement = achievements.unlock(userId, 'level_10');
+  }
+  return { gained: XP_PER_MESSAGE, leveledUp, newLevel: rec.level, achievement };
 }
 
 function profile(userId) {

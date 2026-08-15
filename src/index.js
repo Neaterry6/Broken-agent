@@ -9,6 +9,7 @@ const antidelete = require('./features/antidelete');
 const starboard = require('./features/starboard');
 const reminders = require('./features/reminders');
 const birthdays = require('./features/birthdays');
+const scheduledLeaderboard = require('./features/scheduledLeaderboard');
 const gamehost = require('./features/gamehost');
 const obsidian = require('./features/obsidian');
 const names = require('./features/names');
@@ -61,6 +62,26 @@ async function main() {
     const router = makeRouter({ sock, aiClient, senderName });
     reminders.startScheduler(sock);
     birthdays.startScheduler(sock);
+    scheduledLeaderboard.startScheduler(async (chatId, kind) => {
+      const economy = require('./features/economy');
+      const cardGame = require('./features/cardGame');
+      const leveling = require('./features/leveling');
+      const canvasFeature = require('./features/canvas');
+      let title, entries;
+      if (kind === 'economy') {
+        title = `💰 ${economy.CUR} Leaderboard`;
+        entries = economy.leaderboard(10).map((e) => ({ label: names.displayLabel(`${e.userId}@s.whatsapp.net`, chatId), value: e.balance }));
+      } else if (kind === 'cards') {
+        title = '🃏 Card Collection Leaderboard';
+        entries = cardGame.leaderboard(10).map((e) => ({ label: names.displayLabel(`${e.userId}@s.whatsapp.net`, chatId), value: e.count }));
+      } else {
+        title = '⭐ Level Leaderboard';
+        entries = leveling.leaderboard(10).map((e) => ({ label: names.displayLabel(`${e.userId}@s.whatsapp.net`, chatId), value: e.xp }));
+      }
+      if (!entries.length) return; // nothing to post yet, skip silently
+      const png = await canvasFeature.leaderboardCard({ title, entries });
+      await sock.sendMessage(chatId, { image: png, caption: `📅 ${title}` });
+    });
 
     // Scheduled-message delivery: check every 15s and send any that are due.
     const schedStore = new Collection('scheduled', { list: [] });

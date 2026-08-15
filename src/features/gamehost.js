@@ -164,9 +164,33 @@ function route(sock, jid, senderJid, text) {
       if (res.invalid) return { handled: true, text: res.text };
       if (res.over) {
         const outcome = res.won ? `🎉 Got it in ${res.tries}/6!` : `💀 Out of tries — the word was *${res.word.toUpperCase()}*.`;
-        return { handled: true, text: `${res.grid}\n\n${outcome}` };
+        const achLine = res.achievement ? `\n\n🏆 Achievement unlocked: ${res.achievement.emoji} *${res.achievement.name}*` : '';
+        return { handled: true, text: `${res.grid}\n\n${outcome}${achLine}` };
       }
       return { handled: true, text: `${res.grid}\n\n${res.triesLeft} tries left. Guess again!` };
+    }
+
+    // rps duel move
+    if (cur.type === 'rps' && /^(rock|paper|scissors)$/i.test(t)) {
+      const res = games.resolveRpsDuel(jid, senderJid, t);
+      if (!res) return { handled: false };
+      if (res.invalid) {
+        if (res.notParticipant) return { handled: false }; // let other traffic through untouched
+        if (res.alreadyMoved) return { handled: true, text: "You've already locked in your move — waiting on the other player." };
+        return { handled: true, text: '❌ Reply rock, paper, or scissors.' };
+      }
+      if (res.waiting) return { handled: true, text: '✅ Move locked in — waiting on the other player...' };
+      const cName = names.mentionLabel(res.challenger, jid);
+      const oName = names.mentionLabel(res.opponent, jid);
+      const cMove = `${{ rock: '🪨', paper: '📄', scissors: '✂️' }[res.challengerMove]} ${res.challengerMove}`;
+      const oMove = `${{ rock: '🪨', paper: '📄', scissors: '✂️' }[res.opponentMove]} ${res.opponentMove}`;
+      let outcome;
+      if (!res.winner) outcome = "🤝 It's a tie!" + (res.wager > 0 ? ' Wager returned.' : '');
+      else {
+        const winnerName = res.winner === 'challenger' ? cName : oName;
+        outcome = `🏆 ${winnerName} wins!${res.wager > 0 ? ` +${res.wager} ${economy.CUR}` : ''}`;
+      }
+      return { handled: true, text: `${cName}: ${cMove}\n${oName}: ${oMove}\n\n${outcome}` };
     }
   }
 
@@ -179,6 +203,18 @@ function route(sock, jid, senderJid, text) {
 
   // --- starting a new game (only when no game is in progress) ---
   if (!cur) {
+    // rps duel: needs a target phone number, so it's parsed separately from the plain
+    // keyword-only START_RE triggers below.
+    const rpsMatch = t.match(/^rps\s+(\d{7,15})(?:\s+(\d+))?/i);
+    if (rpsMatch) {
+      const opponentJid = `${rpsMatch[1]}@s.whatsapp.net`;
+      const wager = rpsMatch[2] ? parseInt(rpsMatch[2], 10) : 0;
+      const res = games.startRpsDuel(jid, senderJid, opponentJid, wager);
+      if (!res.ok) return { handled: true, text: `❌ ${res.error}` };
+      setExpiry(jid, 120000);
+      return { handled: true, text: res.text };
+    }
+
     const type = matchStart(t);
     if (type) {
       const bal = economy.getBalance(numFromJid(senderJid));

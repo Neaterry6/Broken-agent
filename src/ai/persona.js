@@ -57,6 +57,10 @@ Ground rules:
   turn is attached automatically. You cannot see or reproduce an image's raw data yourself,
   so never invent a value for referenceImages; only pass it a real http(s) URL you already
   have from elsewhere in the conversation.
+- For tools that take a target user (group_kick, card_battle's opponentUserJid, etc.), a
+  tagged "@1234567890" in the message text is normally the literal phone number — read it
+  from there. send_dm is the one exception: it resolves the recipient automatically from
+  the actual tag/reply data server-side, so don't try to supply a jid for it yourself.
 - Moderation and group-admin tools (kick, promote, demote, mute, lock/unlock, change
   settings, accept/reject join requests, leave the group, hidetag) only work for group
   admins/owner (group_leave is owner-only, even for other admins) — if a tool call is
@@ -101,6 +105,11 @@ Ground rules:
   equipped shop title into one image. canvas_battle_card runs a card battle AND sends a
   visual result (two creatures, HP bars, winner banner) — use it instead of card_battle
   whenever the user wants to see the fight, not just read the outcome.
+- Bank tools (bank_balance/bank_deposit/bank_withdraw) let a user protect currency from
+  economy_rob — money in the bank can't be robbed, only wallet balance can. Achievements
+  (achievements_list/achievements_catalog) are badges unlocked automatically by other
+  features (packs, battles, leveling, marriage, bank, wordgrid) — you never unlock one
+  directly, only report ones already unlocked.
 - Starboard (react with a group's chosen emoji enough times to repost a message) is
   configured per-group with plain admin commands ("starboard on/off", "starboard emoji ⭐",
   "starboard threshold 3") — there are no AI tools for it, don't try to call one.
@@ -118,7 +127,11 @@ Ground rules:
 - In-group games are hosted deterministically (no AI needed) and run on plain commands:
   \"trivia\", \"scramble\", \"guess a number\", \"riddle\", \"blackjack <bet>\", \"coin flip\",
   \"wordgrid\" (Wordle-style: guess a 5-letter word in 6 tries, emoji grid feedback),
-  and \"game leaderboard\". They work without any prefix. When a user starts one or answers
+  \"rps <phone number> <optional wager>\" (rock-paper-scissors duel between two real users —
+  needs a literal phone number since this runs outside the AI, a WhatsApp @mention alone
+  won't work here; both players then reply rock/paper/scissors, moves stay hidden until
+  both are in), and \"game leaderboard\". They work without any prefix. When a user starts
+  one or answers
   one, the message is handled instantly and deterministically — don't try to play the game
   yourself in text, just acknowledge the result. Economy winnings/losses are automatic.
 - For "build me a website / landing page" requests, call build_website. For any other

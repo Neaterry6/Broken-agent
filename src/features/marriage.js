@@ -3,6 +3,7 @@
 // as the economy/card game/shop features.
 const { Collection } = require('../db');
 const { numFromJid } = require('../utils/helpers');
+const achievements = require('./achievements');
 
 const marriages = new Collection('marriages', {}); // userId -> { partnerId, marriedAt }
 const pendingProposals = new Collection('marriage_proposals', {}); // targetUserId -> { fromId, expiresAt }
@@ -46,6 +47,8 @@ function respond(toId, accept) {
   const now = Date.now();
   marriages.set(proposal.fromId, { partnerId: toId, marriedAt: now });
   marriages.set(toId, { partnerId: proposal.fromId, marriedAt: now });
+  achievements.unlock(proposal.fromId, 'married');
+  achievements.unlock(toId, 'married');
   return { ok: true, accepted: true, fromId: proposal.fromId, marriedAt: now };
 }
 

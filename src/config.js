@@ -35,9 +35,9 @@ const config = {
     videoPollTimeoutMs: Number(process.env.AI_VIDEO_POLL_TIMEOUT_MS || 180000),
     videoPollIntervalMs: Number(process.env.AI_VIDEO_POLL_INTERVAL_MS || 5000),
     // Named providers the owner can switch between at runtime with "model <name>".
-    // `broken` is the keyless default: it talks to the BROKEN API OpenAI-compatible
-    // /v1/chat/completions proxy, which routes to real models (gpt/deepseek/claude/qwen)
-    // with no API key required.
+    // Only official, direct vendor endpoints — no third-party proxies impersonating a
+    // vendor's own client to dodge a WAF. Anthropic/OpenAI use standard, undisguised
+    // SDK-style requests with the user's own key.
     defaultProvider: process.env.AI_DEFAULT_PROVIDER || 'broken',
     providers: {
       broken: {

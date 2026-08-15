@@ -5,9 +5,11 @@
 const { Collection } = require('../db');
 const economy = require('./economy');
 const config = require('../config');
+const achievements = require('./achievements');
 
 const collections = new Collection('card_collections', {}); // userId -> [{ id, cardId, obtainedAt }]
 const cardCooldowns = new Collection('card_cooldowns', {});
+const winStreaks = new Collection('card_win_streaks', {}); // userId -> current consecutive-win count
 
 const CUR = economy.CUR;
 const PACK_COST = config.cardGame?.packCost ?? 150;
@@ -82,7 +84,14 @@ function openPack(userId) {
     drawn.push(card);
   }
   collections.set(userId, owned);
-  return { ok: true, drawn, cost: PACK_COST, balance: economy.getBalance(userId) };
+  const unlocked = [];
+  const first = achievements.unlock(userId, 'first_pack');
+  if (first) unlocked.push(first);
+  if (drawn.some((c) => c.rarity === 'legendary')) {
+    const legendary = achievements.unlock(userId, 'legendary_pull');
+    if (legendary) unlocked.push(legendary);
+  }
+  return { ok: true, drawn, cost: PACK_COST, balance: economy.getBalance(userId), achievements: unlocked };
 }
 
 /** Effective power of a card instance — flat, no leveling system (keeps this simple). */
@@ -158,12 +167,26 @@ function battle(challengerId, opponentId) {
     else { economy.addBalance(opponentId, stake); economy.addBalance(challengerId, -stake); }
   }
 
+  // win streak + achievements — only the winner's streak advances, loser's resets
+  const winnerId = challengerWon ? challengerId : opponentId;
+  const loserId = challengerWon ? opponentId : challengerId;
+  const newStreak = winStreaks.update(winnerId, (s) => (s || 0) + 1, 0);
+  winStreaks.set(loserId, 0);
+  const unlocked = [];
+  const firstWin = achievements.unlock(winnerId, 'first_win');
+  if (firstWin) unlocked.push({ userId: winnerId, ...firstWin });
+  if (newStreak >= 5) {
+    const streakAch = achievements.unlock(winnerId, 'battle_streak_5');
+    if (streakAch) unlocked.push({ userId: winnerId, ...streakAch });
+  }
+
   return {
     ok: true,
     myCard: myCard.name, theirCard: theirCard.name,
     log: log.slice(0, 12), // cap the log so it doesn't flood chat
     winner: challengerWon ? 'challenger' : 'opponent',
     stake,
+    achievements: unlocked,
     // visualization data — max HP (starting) vs. final HP (clamped at 0), for a battle card
     visual: {
       challenger: { card: myCard, maxHp: power(myCard).hp, finalHp: Math.max(0, a.hp) },
